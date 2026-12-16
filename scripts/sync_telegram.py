@@ -66,6 +66,16 @@ SKIP_SUBSTR = (
     "pinned a story",
 )
 
+# Telegram tags every service message ("Channel created", "<channel> pinned …",
+# "photo updated", etc.) with this class on the message container div.
+SERVICE_CLASS = "service_message"
+
+# Text fallback for a text-pin service message: "<channel name> pinned «…»".
+# Anchored at the start of the text: a short (<=100 chars) channel name, then
+# the literal " pinned «". Genuine posts that merely use the word "pinned"
+# somewhere in the body do not match.
+SKIP_PINNED_RE = re.compile(r"^\S.{0,100}?\s+pinned\s+[«\u201c\"]", re.IGNORECASE)
+
 HEAD_COMMON = """<!DOCTYPE html>
 <html lang=\"ru\">
 <head>
@@ -256,12 +266,23 @@ def parse_posts(html: str) -> list[Post]:
         if not time_tag or not text_div:
             continue
 
+        # Structural check: Telegram marks service messages (channel created,
+        # pinned photo/video/message, etc.) with `service_message` on the
+        # container. This is the primary guard; the text checks below are a
+        # fallback in case the class is ever missing.
+        if SERVICE_CLASS in (div.get("class") or []):
+            continue
+
         # decode inner HTML, then strip empty/whitespace-only
         raw_html = text_div.decode_contents()
         flat = text_div.get_text(separator=" ", strip=True)
 
         low = flat.lower().strip()
         if any(s in low for s in SKIP_SUBSTR):
+            continue
+        # "<channel> pinned «…»" — service notice about pinning a text post
+        # (a duplicate of the real pinned post). Only a leading template match.
+        if SKIP_PINNED_RE.search(low):
             continue
         if low in SKIP_EXACT:
             continue
